@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "particle": "xxsx_easy_autocrafting:block/autocrafting_terminal_front",
+    "north": "xxsx_easy_autocrafting:block/autocrafting_terminal_front",
+    "south": "xxsx_easy_autocrafting:block/autocrafting_terminal_side",
+    "east": "xxsx_easy_autocrafting:block/autocrafting_terminal_side",
+    "west": "xxsx_easy_autocrafting:block/autocrafting_terminal_side",
+    "up": "xxsx_easy_autocrafting:block/autocrafting_terminal_top",
+    "down": "xxsx_easy_autocrafting:block/autocrafting_terminal_side"
+  }
+}

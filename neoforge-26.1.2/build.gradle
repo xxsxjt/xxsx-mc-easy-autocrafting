@@ -1,0 +1,100 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.148'
+}
+
+version = property('mod_version')
+group = property('mod_group')
+
+base {
+    archivesName = 'xxsx-easy-autocrafting-neoforge-26.1.2'
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+}
+
+neoForge {
+    version = property('neoforge_version')
+
+    mods {
+        xxsx_easy_autocrafting {
+            sourceSet sourceSets.main
+        }
+    }
+}
+
+repositories {
+    mavenCentral()
+    maven {
+        name = 'BlameJared'
+        url = 'https://maven.blamejared.com'
+    }
+}
+
+dependencies {
+    implementation project(':engine')
+    compileOnly 'mezz.jei:jei-26.1.2-neoforge-api:29.53.0.112'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('jar', Jar).configure {
+    dependsOn project(':engine').tasks.named('classes')
+    from(project(':engine').sourceSets.main.output)
+    from(rootProject.file('LICENSE')) {
+        into 'META-INF'
+    }
+    manifest {
+        attributes([
+            'Specification-Title'     : 'Easy Autocrafting',
+            'Specification-Vendor'    : 'xxsx',
+            'Specification-Version'   : project.version.toString(),
+            'Implementation-Title'    : project.name,
+            'Implementation-Version'  : project.version.toString(),
+            'Implementation-Vendor'   : 'xxsx',
+            'License'                 : 'AGPL-3.0-only'
+        ])
+    }
+}
+
+def verifyResourcesAndLanguages = tasks.register('verifyResourcesAndLanguages') {
+    def jsonFiles = fileTree('src/main/resources') {
+        include '**/*.json'
+    }
+    def tomlFile = file('src/main/resources/META-INF/neoforge.mods.toml')
+    inputs.files(jsonFiles, tomlFile)
+    doLast {
+        def parser = new groovy.json.JsonSlurper()
+        def parsed = [:]
+        jsonFiles.each { resource ->
+            try {
+                parsed[resource.canonicalFile] = parser.parseText(resource.getText('UTF-8'))
+            } catch (Exception ex) {
+                throw new GradleException("Invalid JSON resource: ${resource}", ex)
+            }
+        }
+        def zhFile = file('src/main/resources/assets/xxsx_easy_autocrafting/lang/zh_cn.json').canonicalFile
+        def enFile = file('src/main/resources/assets/xxsx_easy_autocrafting/lang/en_us.json').canonicalFile
+        if (!parsed.containsKey(zhFile) || !parsed.containsKey(enFile)) {
+            throw new GradleException('Missing zh_cn.json or en_us.json')
+        }
+        def zh = parsed[zhFile] as Map
+        def en = parsed[enFile] as Map
+        def missingEn = (zh.keySet() - en.keySet()).sort()
+        def missingZh = (en.keySet() - zh.keySet()).sort()
+        if (!missingEn.isEmpty() || !missingZh.isEmpty()) {
+            throw new GradleException("Language key mismatch. Missing en_us=${missingEn}; missing zh_cn=${missingZh}")
+        }
+        def toml = tomlFile.getText('UTF-8')
+        if (!toml.contains('license="AGPL-3.0-only"')) {
+            throw new GradleException('neoforge.mods.toml must declare license="AGPL-3.0-only"')
+        }
+    }
+}
+
+tasks.named('check') {
+    dependsOn(verifyResourcesAndLanguages)
+}

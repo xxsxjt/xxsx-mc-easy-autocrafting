@@ -1,0 +1,9 @@
+allprojects {
+    group = property('mod_group')
+    version = property('mod_version')
+
+    repositories {
+        mavenCentral()
+        maven { url = 'https://maven.neoforged.net/releases' }
+    }
+}

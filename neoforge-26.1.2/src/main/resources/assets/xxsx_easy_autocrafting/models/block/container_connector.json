@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "xxsx_easy_autocrafting:block/container_connector"
+  }
+}

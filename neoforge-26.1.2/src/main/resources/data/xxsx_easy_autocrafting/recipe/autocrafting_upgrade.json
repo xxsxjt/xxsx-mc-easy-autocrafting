@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "IRI",
+    "ECE",
+    "IRI"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "R": "minecraft:redstone",
+    "E": "minecraft:emerald",
+    "C": "minecraft:crafting_table"
+  },
+  "result": {
+    "id": "xxsx_easy_autocrafting:autocrafting_upgrade",
+    "count": 1
+  }
+}
