@@ -48,6 +48,7 @@ public final class AutocraftingTerminalScreen extends AbstractContainerScreen<Au
     }
 
     private EditBox searchBox;
+    private Button modeButton;
     private String pendingSearch = "";
     private int searchSyncDelay = -1;
     private boolean syncingSearch;
@@ -105,6 +106,16 @@ public final class AutocraftingTerminalScreen extends AbstractContainerScreen<Au
             .tooltip(Tooltip.create(Component.translatable("screen.xxsx_easy_autocrafting.clear_grid")))
             .build());
 
+        modeButton = addRenderableWidget(Button.builder(modeLabel(), b ->
+                ClientPacketDistributor.sendToServer(new TerminalActionPayload(
+                    menu.containerId, TerminalActionPayload.ACTION_TOGGLE_JEI_MODE, "", 0, false)))
+            .bounds(leftPos + AutocraftingTerminalLayout.MODE_BUTTON_X,
+                topPos + AutocraftingTerminalLayout.MODE_BUTTON_Y,
+                AutocraftingTerminalLayout.MODE_BUTTON_W,
+                AutocraftingTerminalLayout.MODE_BUTTON_H)
+            .tooltip(Tooltip.create(modeTooltip()))
+            .build());
+
         addRenderableWidget(Button.builder(Component.literal("?"), b -> {})
             .bounds(leftPos + AutocraftingTerminalLayout.HELP_BUTTON_X,
                 topPos + AutocraftingTerminalLayout.HELP_BUTTON_Y,
@@ -114,12 +125,28 @@ public final class AutocraftingTerminalScreen extends AbstractContainerScreen<Au
             .build());
     }
 
+    private Component modeLabel() {
+        return Component.translatable(menu.isDirectCraftMode()
+            ? "screen.xxsx_easy_autocrafting.mode_direct"
+            : "screen.xxsx_easy_autocrafting.mode_fill");
+    }
+
+    private Component modeTooltip() {
+        return Component.translatable(menu.isDirectCraftMode()
+            ? "screen.xxsx_easy_autocrafting.mode_direct_tip"
+            : "screen.xxsx_easy_autocrafting.mode_fill_tip");
+    }
+
     @Override
     protected void containerTick() {
         super.containerTick();
         if (searchSyncDelay >= 0 && --searchSyncDelay <= 0) {
             searchSyncDelay = -1;
             ClientPacketDistributor.sendToServer(new TerminalSearchPayload(menu.containerId, pendingSearch));
+        }
+        if (modeButton != null) {
+            modeButton.setMessage(modeLabel());
+            modeButton.setTooltip(Tooltip.create(modeTooltip()));
         }
     }
 
@@ -143,6 +170,19 @@ public final class AutocraftingTerminalScreen extends AbstractContainerScreen<Au
         int hostX = 145 + Math.max(2, (42 - font.width(hostTag)) / 2);
         graphics.text(font, Component.literal(hostTag),
             hostX, AutocraftingTerminalLayout.HOST_STATUS_Y, 0xFF5EEAD4, false);
+
+        if (snap.entries().isEmpty()) {
+            Component hint1 = Component.translatable(pendingSearch.isBlank()
+                ? "screen.xxsx_easy_autocrafting.empty_line1"
+                : "screen.xxsx_easy_autocrafting.empty_search");
+            int hx1 = AutocraftingTerminalLayout.STORAGE_X + Math.max(0, (162 - font.width(hint1)) / 2);
+            graphics.text(font, hint1, hx1, AutocraftingTerminalLayout.STORAGE_Y + 14, 0xFF64748B, false);
+            if (pendingSearch.isBlank()) {
+                Component hint2 = Component.translatable("screen.xxsx_easy_autocrafting.empty_line2");
+                int hx2 = AutocraftingTerminalLayout.STORAGE_X + Math.max(0, (162 - font.width(hint2)) / 2);
+                graphics.text(font, hint2, hx2, AutocraftingTerminalLayout.STORAGE_Y + 28, 0xFF5EEAD4, false);
+            }
+        }
 
         graphics.text(font, Component.translatable("screen.xxsx_easy_autocrafting.crafting_label"),
             AutocraftingTerminalLayout.CRAFT_LABEL_X, AutocraftingTerminalLayout.CRAFT_LABEL_Y, 0xFF94B8C4, false);
@@ -180,10 +220,6 @@ public final class AutocraftingTerminalScreen extends AbstractContainerScreen<Au
             boolean hovered = mouseX >= x && mouseX < x + 16 && mouseY >= y && mouseY < y + 16;
             if (i < entries.size()) {
                 TerminalSyncPayload.VisibleEntry entry = entries.get(i);
-                if (entry.storedCount() <= 0 && entry.craftable()) {
-                    // Subtle emerald recess for zero-stock auto-craftable recipes
-                    graphics.fill(x, y, x + 16, y + 16, 0x4410B981);
-                }
                 ItemStack stack = stackFor(entry.itemId());
                 if (!stack.isEmpty()) {
                     graphics.item(stack, x, y);
@@ -222,7 +258,6 @@ public final class AutocraftingTerminalScreen extends AbstractContainerScreen<Au
         int localX = mouseX - leftPos;
         int localY = mouseY - topPos;
 
-        // Station chip tooltip
         int mask = menu.getClientSnapshot().stationMask();
         for (int i = 0; i < STATION_CHIPS.length; i++) {
             int cx = AutocraftingTerminalLayout.STATION_BAR_X
@@ -243,7 +278,6 @@ public final class AutocraftingTerminalScreen extends AbstractContainerScreen<Au
             }
         }
 
-        // Unified storage/craftable entry tooltip
         int idx = storageIndexAt(mouseX, mouseY);
         List<TerminalSyncPayload.VisibleEntry> entries = menu.getClientSnapshot().entries();
         if (idx >= 0 && idx < entries.size()) {
@@ -252,15 +286,11 @@ public final class AutocraftingTerminalScreen extends AbstractContainerScreen<Au
             if (!stack.isEmpty()) {
                 List<Component> tip = new ArrayList<>();
                 tip.add(stack.getHoverName());
-                if (entry.storedCount() > 0) {
-                    tip.add(Component.translatable("screen.xxsx_easy_autocrafting.tip_stored", entry.storedCount())
-                        .withStyle(ChatFormatting.GRAY));
-                }
+                tip.add(Component.translatable("screen.xxsx_easy_autocrafting.tip_stored", entry.storedCount())
+                    .withStyle(ChatFormatting.GRAY));
                 if (entry.craftable()) {
-                    tip.add(Component.translatable("screen.xxsx_easy_autocrafting.tip_craftable")
+                    tip.add(Component.translatable("screen.xxsx_easy_autocrafting.tip_craft_more")
                         .withStyle(ChatFormatting.GREEN));
-                    tip.add(Component.translatable("screen.xxsx_easy_autocrafting.tip_craft_hint")
-                        .withStyle(ChatFormatting.DARK_AQUA));
                 }
                 graphics.setTooltipForNextFrame(font, tip, Optional.empty(), localX, localY);
             }

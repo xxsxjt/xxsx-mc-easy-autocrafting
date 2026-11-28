@@ -14,6 +14,7 @@ import com.xxsx.easyautocrafting.storage.ContainerNetwork;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -47,9 +48,9 @@ import org.jspecify.annotations.Nullable;
 public final class AutocraftingTerminalMenu extends AbstractContainerMenu {
     public static final int RESULT_SLOT_INDEX = 0;
     public static final int CRAFT_GRID_START = 1;
-    public static final int CRAFT_GRID_END = 10; // exclusive
+    public static final int CRAFT_GRID_END = 10;
     public static final int PLAYER_INV_START = 10;
-    public static final int PLAYER_INV_END = 46; // exclusive
+    public static final int PLAYER_INV_END = 46;
 
     private final @Nullable ServerLevel serverLevel;
     private final BlockPos originPos;
@@ -61,23 +62,20 @@ public final class AutocraftingTerminalMenu extends AbstractContainerMenu {
     private final ResultContainer resultSlots = new ResultContainer();
     private final Player player;
 
-    // Server-side state
     private String searchQuery = "";
     private int scrollRow = 0;
     private int totalRows = 0;
+    private boolean directCraftMode = true; // Default: JEI [+] directly executes recursive crafting tree!
     private @Nullable StationRecipeCatalog cachedCatalog;
     private EnumSet<StationType> cachedStations = EnumSet.of(StationType.CRAFTING);
     private List<StorageListing.Entry> lastEntries = List.of();
 
-    // Client-side synced snapshot
-    private TerminalSyncPayload clientSnapshot = new TerminalSyncPayload(0, 0, 0, 1, 0, "", List.of());
+    private TerminalSyncPayload clientSnapshot = new TerminalSyncPayload(0, 0, 0, 1, 0, "", true, List.of(), Map.of());
 
-    // Client constructor
     public AutocraftingTerminalMenu(int containerId, Inventory playerInv, FriendlyByteBuf extraData) {
         this(containerId, playerInv, null, extraData.readBlockPos(), null, extraData.readUtf(64), "");
     }
 
-    // Server constructor
     public AutocraftingTerminalMenu(int containerId, Inventory playerInv, @Nullable ServerLevel serverLevel,
                                     BlockPos originPos, @Nullable AutocraftingTerminalBlockEntity terminalBe,
                                     String hostLabel, String hostBlockId) {
@@ -96,11 +94,9 @@ public final class AutocraftingTerminalMenu extends AbstractContainerMenu {
             }
         }
 
-        // Slot 0: 3x3 crafting output
         addSlot(new ResultSlot(playerInv.player, this.craftSlots, this.resultSlots, 0,
             AutocraftingTerminalLayout.CRAFT_RESULT_X, AutocraftingTerminalLayout.CRAFT_RESULT_Y));
 
-        // Slots 1..9: 3x3 crafting grid
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 3; col++) {
                 addSlot(new Slot(this.craftSlots, col + row * 3,
@@ -109,7 +105,6 @@ public final class AutocraftingTerminalMenu extends AbstractContainerMenu {
             }
         }
 
-        // Slots 10..36: player main inventory
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
                 addSlot(new Slot(playerInv, col + row * 9 + 9,
@@ -118,7 +113,6 @@ public final class AutocraftingTerminalMenu extends AbstractContainerMenu {
             }
         }
 
-        // Slots 37..45: player hotbar
         for (int col = 0; col < 9; col++) {
             addSlot(new Slot(playerInv, col,
                 AutocraftingTerminalLayout.HOTBAR_X + col * AutocraftingTerminalLayout.SLOT_STEP,
@@ -134,11 +128,16 @@ public final class AutocraftingTerminalMenu extends AbstractContainerMenu {
     public void applyClientSync(TerminalSyncPayload payload) {
         if (payload.containerId() == this.containerId) {
             this.clientSnapshot = payload;
+            this.directCraftMode = payload.directCraftMode();
         }
     }
 
     public TerminalSyncPayload getClientSnapshot() {
         return clientSnapshot;
+    }
+
+    public boolean isDirectCraftMode() {
+        return clientSnapshot.directCraftMode();
     }
 
     public String getHostLabel() {
@@ -230,7 +229,6 @@ public final class AutocraftingTerminalMenu extends AbstractContainerMenu {
                 return ItemStack.EMPTY;
             }
         } else if (index >= PLAYER_INV_START && index < PLAYER_INV_END) {
-            // Shift-click from player inventory deposits straight into connected storage network!
             if (serverLevel != null) {
                 ContainerNetwork net = ContainerNetwork.scan(serverLevel, originPos);
                 ItemStack rem = net.insertItem(stack, false);
@@ -287,6 +285,10 @@ public final class AutocraftingTerminalMenu extends AbstractContainerMenu {
                 clearCraftingGrid(sp, network);
                 syncToClient(sp, network);
             }
+            case TerminalActionPayload.ACTION_TOGGLE_JEI_MODE -> {
+                directCraftMode = !directCraftMode;
+                syncToClient(sp, network);
+            }
             case TerminalActionPayload.ACTION_CLICK_ENTRY -> {
                 handleStorageEntryClick(sp, network, action.itemId(), action.button(), action.shiftDown());
                 syncToClient(sp, network);
@@ -298,7 +300,6 @@ public final class AutocraftingTerminalMenu extends AbstractContainerMenu {
 
     private void handleStorageEntryClick(ServerPlayer sp, ContainerNetwork network,
                                          String itemId, int button, boolean shiftDown) {
-        // If player is carrying an item on cursor and clicks storage viewport -> deposit carried item!
         ItemStack carried = getCarried();
         if (!carried.isEmpty()) {
             if (button == 1) {
@@ -327,26 +328,12 @@ public final class AutocraftingTerminalMenu extends AbstractContainerMenu {
             return;
         }
 
-        Map<String, Integer> storedCounts = network.snapshotItemCounts();
-        int stored = storedCounts.getOrDefault(itemId, 0);
-
-        // Shift+Right-click = always recursive autocraft 1;
-        // Shift+Left-click on craft-only item (stored == 0) = batch craft up to 64;
-        // Left/Right-click on craft-only item (stored == 0) = recursive autocraft 1;
+        // Shift+Right-click on a stored craftable item -> recursively craft 1 more!
         if (shiftDown && button == 1) {
             AutocraftingService.craft(sp, serverLevel, network, cachedCatalog, itemId, 1, false);
             return;
         }
-        if (stored <= 0) {
-            if (shiftDown && button == 0) {
-                AutocraftingService.craft(sp, serverLevel, network, cachedCatalog, itemId, 64, true);
-            } else {
-                AutocraftingService.craft(sp, serverLevel, network, cachedCatalog, itemId, 1, false);
-            }
-            return;
-        }
 
-        // Item is stored in network: extract stack / half / single or shift-move to inventory
         int want = button == 1 ? 1 : item.getDefaultMaxStackSize();
         ItemStack extracted = network.extractItem(item, want, false);
         if (extracted.isEmpty()) {
@@ -382,33 +369,42 @@ public final class AutocraftingTerminalMenu extends AbstractContainerMenu {
         updateCraftingResult();
     }
 
-    public void handleJeiRecipeTransfer(ServerPlayer sp, String recipeId, boolean maxTransfer) {
-        if (serverLevel == null || recipeId == null || recipeId.isEmpty()) {
-            return;
-        }
-        Identifier id = Identifier.tryParse(recipeId);
-        if (id == null) {
+    /**
+     * AE2-style JEI [+] handler:
+     * - In Direct Craft Mode (default) OR for non-3x3 stations (Stonecutter, Smithing, Furnace, Artisan):
+     *   immediately executes the full recursive crafting tree (click = 1, Shift+click = batch up to 64).
+     * - In Fill Grid Mode for 3x3 Crafting recipes:
+     *   fills the 3x3 grid from storage/inventory, automatically recursively autocrafting any missing
+     *   intermediate ingredients along the way!
+     */
+    public void handleJeiRecipeTransfer(ServerPlayer sp, String recipeId, String outputItemId, boolean maxTransfer) {
+        if (serverLevel == null) {
             return;
         }
         ContainerNetwork network = ContainerNetwork.scan(serverLevel, originPos);
-        clearCraftingGrid(sp, network);
+        ensureCatalog(network);
 
-        RecipeHolder<CraftingRecipe> target = null;
-        for (RecipeHolder<CraftingRecipe> holder : serverLevel.recipeAccess().recipeMap().byType(RecipeType.CRAFTING)) {
-            if (holder.id().identifier().equals(id)) {
-                target = holder;
-                break;
+        RecipeHolder<CraftingRecipe> craftingTarget = findCraftingRecipe(recipeId);
+        String resolvedOutput = outputItemId != null && !outputItemId.isBlank()
+            ? outputItemId
+            : resolveOutputFromCatalog(recipeId);
+
+        // Mode 1: Direct recursive autocraft (default!) OR non-3x3 station recipe (Stonecutter/Smithing/Furnace/Artisan)
+        if (directCraftMode || craftingTarget == null) {
+            if (resolvedOutput != null && !resolvedOutput.isBlank()) {
+                int targetCount = maxTransfer ? 64 : 1;
+                AutocraftingService.craft(sp, serverLevel, network, cachedCatalog, resolvedOutput, targetCount, maxTransfer);
             }
-        }
-        if (target == null) {
             syncToClient(sp, network);
             return;
         }
 
-        CraftingRecipe recipe = target.value();
+        // Mode 2: AE2 Smart Fill Grid (recursively crafts missing intermediates before placing into 3x3 grid!)
+        clearCraftingGrid(sp, network);
+        CraftingRecipe recipe = craftingTarget.value();
         int passes = maxTransfer ? 64 : 1;
         for (int p = 0; p < passes; p++) {
-            if (!fillOneRecipePass(sp, network, recipe)) {
+            if (!fillOneRecipePassWithAutocraft(sp, network, recipe)) {
                 break;
             }
         }
@@ -417,7 +413,31 @@ public final class AutocraftingTerminalMenu extends AbstractContainerMenu {
         syncToClient(sp, network);
     }
 
-    private boolean fillOneRecipePass(ServerPlayer sp, ContainerNetwork network, CraftingRecipe recipe) {
+    private @Nullable RecipeHolder<CraftingRecipe> findCraftingRecipe(String recipeId) {
+        if (serverLevel == null || recipeId == null || recipeId.isBlank()) {
+            return null;
+        }
+        Identifier id = Identifier.tryParse(recipeId);
+        if (id == null) {
+            return null;
+        }
+        for (RecipeHolder<CraftingRecipe> holder : serverLevel.recipeAccess().recipeMap().byType(RecipeType.CRAFTING)) {
+            if (holder.id().identifier().equals(id)) {
+                return holder;
+            }
+        }
+        return null;
+    }
+
+    private @Nullable String resolveOutputFromCatalog(String recipeId) {
+        if (cachedCatalog == null || recipeId == null || recipeId.isBlank()) {
+            return null;
+        }
+        var live = cachedCatalog.lookup(recipeId);
+        return live != null ? live.spec().outputItem() : null;
+    }
+
+    private boolean fillOneRecipePassWithAutocraft(ServerPlayer sp, ContainerNetwork network, CraftingRecipe recipe) {
         List<Optional<Ingredient>> slotIngredients = new ArrayList<>(9);
         for (int i = 0; i < 9; i++) {
             slotIngredients.add(Optional.empty());
@@ -443,7 +463,6 @@ public final class AutocraftingTerminalMenu extends AbstractContainerMenu {
             return false;
         }
 
-        // First verify every required slot can be satisfied
         ItemStack[] pulled = new ItemStack[9];
         for (int i = 0; i < 9; i++) {
             pulled[i] = ItemStack.EMPTY;
@@ -456,6 +475,19 @@ public final class AutocraftingTerminalMenu extends AbstractContainerMenu {
                 return rollbackPass(sp, network, pulled);
             }
             ItemStack found = pullMatchingIngredient(sp, network, opt.get(), existing);
+            if (found.isEmpty() && cachedCatalog != null) {
+                // AE2-style smart fallback: recursively craft the missing intermediate ingredient!
+                for (var it = opt.get().items().iterator(); it.hasNext(); ) {
+                    Item candidate = it.next().value();
+                    String candKey = BuiltInRegistries.ITEM.getKey(candidate).toString();
+                    if (AutocraftingService.craft(sp, serverLevel, network, cachedCatalog, candKey, 1, false)) {
+                        found = pullMatchingIngredient(sp, network, opt.get(), existing);
+                        if (!found.isEmpty()) {
+                            break;
+                        }
+                    }
+                }
+            }
             if (found.isEmpty()) {
                 return rollbackPass(sp, network, pulled);
             }
@@ -538,7 +570,7 @@ public final class AutocraftingTerminalMenu extends AbstractContainerMenu {
     private void syncToClient(ServerPlayer sp, ContainerNetwork network) {
         ensureCatalog(network);
         Map<String, Integer> stored = network.snapshotItemCounts();
-        Set<String> craftable = new java.util.HashSet<>();
+        Set<String> craftable = new HashSet<>();
         for (var spec : cachedCatalog.specs()) {
             craftable.add(spec.outputItem());
         }
@@ -547,11 +579,10 @@ public final class AutocraftingTerminalMenu extends AbstractContainerMenu {
         for (String key : stored.keySet()) {
             displayNames.put(key, resolveDisplayName(key));
         }
-        for (String key : craftable) {
-            displayNames.putIfAbsent(key, resolveDisplayName(key));
-        }
 
-        lastEntries = StorageListing.build(stored, craftable, searchQuery, displayNames);
+        // AE2-style: ONLY display physically stored items in the storage viewport!
+        // Autocrafting is triggered directly from JEI [+] (or Shift+Right-Click on stored craftable items).
+        lastEntries = StorageListing.buildStoredOnly(stored, craftable, searchQuery, displayNames);
         totalRows = (lastEntries.size() + AutocraftingTerminalLayout.STORAGE_COLS - 1)
             / AutocraftingTerminalLayout.STORAGE_COLS;
         int maxScroll = Math.max(0, totalRows - AutocraftingTerminalLayout.STORAGE_ROWS);
@@ -577,7 +608,9 @@ public final class AutocraftingTerminalMenu extends AbstractContainerMenu {
             mask,
             network.connectedStorageCount(),
             shortHostBadge(network.connectedStorageCount()),
-            page
+            this.directCraftMode,
+            page,
+            stored
         ));
     }
 

@@ -15,7 +15,7 @@ public final class ModNetwork {
     }
 
     public static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        event.registrar("1")
+        event.registrar("2")
             .playToServer(TerminalSearchPayload.TYPE, TerminalSearchPayload.CODEC, ModNetwork::handleSearch)
             .playToServer(TerminalActionPayload.TYPE, TerminalActionPayload.CODEC, ModNetwork::handleAction)
             .playToServer(JeiTransferPayload.TYPE, JeiTransferPayload.CODEC, ModNetwork::handleJeiTransfer)
@@ -54,7 +54,7 @@ public final class ModNetwork {
                 && sp.containerMenu instanceof AutocraftingTerminalMenu menu
                 && menu.containerId == payload.containerId()
                 && menu.stillValid(sp)) {
-                menu.handleJeiRecipeTransfer(sp, payload.recipeId(), payload.maxTransfer());
+                menu.handleJeiRecipeTransfer(sp, payload.recipeId(), payload.outputItemId(), payload.maxTransfer());
             }
         });
     }

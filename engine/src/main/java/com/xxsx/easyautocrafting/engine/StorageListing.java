@@ -8,19 +8,21 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Builds the unified terminal display catalog:
- * stored items appear first (sorted by descending count, then itemId),
- * followed by craftable-only targets (sorted alphabetically), with optional search filter.
+ * Pure-Java sorting and filtering of terminal storage entries.
  */
 public final class StorageListing {
     public record Entry(String itemId, int storedCount, boolean craftable) {
     }
 
-    public static List<Entry> build(Map<String, Integer> storedCounts, Set<String> craftableItems,
-                                    String searchQuery, Map<String, String> displayNames) {
+    /**
+     * AE2-style stored-only listing: displays ONLY items physically present in connected storage,
+     * tagging items that also have a known crafting recipe so players can Shift+Right-Click to craft more
+     * without flooding empty storage with thousands of unowned recipes.
+     */
+    public static List<Entry> buildStoredOnly(Map<String, Integer> storedCounts, Set<String> craftableItems,
+                                              String searchQuery, Map<String, String> displayNames) {
         String q = searchQuery == null ? "" : searchQuery.trim().toLowerCase(Locale.ROOT);
         List<Entry> stored = new ArrayList<>();
-        List<Entry> craftOnly = new ArrayList<>();
 
         if (storedCounts != null) {
             for (Map.Entry<String, Integer> e : storedCounts.entrySet()) {
@@ -37,6 +39,14 @@ public final class StorageListing {
         stored.sort(Comparator
             .comparingInt(Entry::storedCount).reversed()
             .thenComparing(Entry::itemId));
+        return List.copyOf(stored);
+    }
+
+    public static List<Entry> build(Map<String, Integer> storedCounts, Set<String> craftableItems,
+                                    String searchQuery, Map<String, String> displayNames) {
+        String q = searchQuery == null ? "" : searchQuery.trim().toLowerCase(Locale.ROOT);
+        List<Entry> stored = new ArrayList<>(buildStoredOnly(storedCounts, craftableItems, searchQuery, displayNames));
+        List<Entry> craftOnly = new ArrayList<>();
 
         if (craftableItems != null) {
             for (String itemId : craftableItems) {

@@ -80,4 +80,21 @@ class StorageAndHostCatalogTest {
         assertFalse(TerminalHostCatalog.isWithinBindRange("minecraft:overworld", 0, 64, 0,
             "minecraft:the_nether", 0, 64, 0));
     }
+
+    @Test
+    void storedOnlyListingNeverFloodsEmptyStorageWithZeroStockRecipes() {
+        List<StorageListing.Entry> empty = StorageListing.buildStoredOnly(
+            Map.of(), Set.of("minecraft:stick", "minecraft:chest", "minecraft:piston"), "", Map.of());
+        assertTrue(empty.isEmpty());
+
+        List<StorageListing.Entry> withStock = StorageListing.buildStoredOnly(
+            Map.of("minecraft:iron_ingot", 32, "minecraft:stick", 4),
+            Set.of("minecraft:stick", "minecraft:iron_pickaxe"),
+            "", Map.of());
+        assertEquals(2, withStock.size());
+        assertEquals("minecraft:iron_ingot", withStock.get(0).itemId());
+        assertFalse(withStock.get(0).craftable());
+        assertEquals("minecraft:stick", withStock.get(1).itemId());
+        assertTrue(withStock.get(1).craftable());
+    }
 }
