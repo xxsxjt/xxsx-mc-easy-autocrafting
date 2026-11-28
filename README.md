@@ -29,4 +29,4 @@
 ./gradlew check build
 ```
 
-构建产物位于 `neoforge-26.1.2/build/libs/xxsx-easy-autocrafting-neoforge-26.1.2-0.2.0.jar`。
+构建产物位于 `neoforge-26.1.2/build/libs/xxsx-easy-autocrafting-neoforge-26.1.2-beta.jar`。

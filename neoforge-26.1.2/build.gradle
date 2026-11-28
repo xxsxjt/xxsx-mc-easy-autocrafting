@@ -42,6 +42,7 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 tasks.named('jar', Jar).configure {
+    archiveFileName.set('xxsx-easy-autocrafting-neoforge-26.1.2-beta.jar')
     dependsOn project(':engine').tasks.named('classes')
     from(project(':engine').sourceSets.main.output)
     from(rootProject.file('LICENSE')) {
